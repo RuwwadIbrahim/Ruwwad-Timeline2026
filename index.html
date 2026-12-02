@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>رواد: البانوراما</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet and image-first; the chrome steps back so the timeline itself is the show
+   IDEA: a museum panorama wall you walk along, with a map of the whole wall under your feet
+   PICTURE: all six panels joined edge to edge into one continuous 20-year strip
+   COLOUR and TYPE: deep Ruwwad teal frame, Ruwwad cyan accent; Barlow Condensed years, Cairo Arabic
+   LAYOUT: slim top bar, full-bleed panorama, minimap + controls at the foot */
+:root{color-scheme:dark;--bg:#0c2633;--ink:#eef6fa;--mute:#9fbccb;--cy:#18a9dc;--z:1}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Cairo,system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px max(3vw,14px)}
+h1{margin:0;font-size:clamp(16px,2vw,22px);font-weight:800;line-height:1.2}
+h1 span{color:var(--cy)}
+.now{display:flex;align-items:baseline;gap:10px}
+.yr{font:800 clamp(30px,4vw,46px)/1 "Barlow Condensed",sans-serif;color:var(--cy);direction:ltr;transition:opacity .2s}
+.lbl{color:var(--mute);font-size:13px}
+.wrap{position:relative;flex:1}
+.pano{position:absolute;inset:0;overflow:auto;scrollbar-width:none;overscroll-behavior:contain;cursor:grab;-webkit-overflow-scrolling:touch}
+.pano::-webkit-scrollbar{display:none}
+.pano.drag{cursor:grabbing}
+.strip{display:flex;height:calc(100% * var(--z));width:max-content}
+.strip img{height:100%;width:auto;display:block;flex:none;pointer-events:none;-webkit-user-drag:none;user-select:none}
+.wrap::before,.wrap::after{content:"";position:absolute;top:0;bottom:0;width:36px;z-index:2;pointer-events:none}
+.wrap::before{right:0;background:linear-gradient(to left,rgba(12,38,51,.55),transparent)}
+.wrap::after{left:0;background:linear-gradient(to right,rgba(12,38,51,.55),transparent)}
+.hint{position:absolute;inset:auto 0 18px;margin:auto;width:max-content;max-width:90%;z-index:3;background:rgba(12,38,51,.88);border-radius:24px;padding:8px 18px;font-size:14px;font-weight:600;pointer-events:none;transition:opacity .5s;display:flex;gap:8px;align-items:center}
+.hint i{display:inline-block;font-style:normal;animation:nudge 1.4s ease-in-out infinite}
+@keyframes nudge{50%{transform:translateX(-10px)}}
+.hint.gone{opacity:0}
+.foot{padding:10px max(3vw,14px) max(10px,env(safe-area-inset-bottom));display:flex;align-items:center;gap:10px}
+.mini{position:relative;flex:1;height:46px;display:flex;border-radius:6px;overflow:hidden;cursor:pointer;touch-action:none;background:#071a23}
+.mini img{height:100%;width:auto;flex:none;opacity:.55;display:block;pointer-events:none}
+.win{position:absolute;top:0;bottom:0;border:2px solid var(--cy);border-radius:6px;background:rgba(24,169,220,.12);box-shadow:0 0 0 999px rgba(7,26,35,.35);pointer-events:none}
+.ticks{position:absolute;inset:0;pointer-events:none}
+.ticks b{position:absolute;top:2px;font:700 11px "Barlow Condensed",sans-serif;color:#fff;background:rgba(12,38,51,.75);padding:0 4px;border-radius:3px;transform:translateX(50%)}
+.btn{flex:none;width:44px;height:44px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:transparent;color:var(--ink);font:700 20px Cairo,sans-serif;cursor:pointer;display:grid;place-items:center}
+.btn:hover,.btn:focus-visible{background:var(--cy);border-color:var(--cy);outline:none}
+.btn[disabled]{opacity:.35;cursor:default;background:transparent;border-color:rgba(255,255,255,.25)}
+.zoom{display:flex;gap:6px;flex:none}
+@media(max-width:600px){.lbl{display:none}.top{padding-block:8px}.mini{height:38px}.foot{gap:6px}.zoom{display:none}.ticks b{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.hint i{animation:none}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1>رواد التنمية <span dir="ltr">2005–2025</span></h1>
+  <div class="now"><span class="lbl">أنت الآن في</span><span class="yr" id="yr">2005</span></div>
+</div>
+<div class="wrap">
+  <div class="pano" id="pano" tabindex="0" aria-label="بانوراما الخط الزمني، مرّر أفقيًا"><div class="strip" id="strip"></div></div>
+  <div class="hint" id="hint"><i>←</i> اسحب أفقيًا لتتجوّل في عشرين عامًا</div>
+</div>
+<div class="foot">
+  <button class="btn" id="prev" aria-label="الحقبة السابقة">&#8594;</button>
+  <div class="mini" id="mini" aria-label="خريطة البانوراما"><div class="win" id="win"></div></div>
+  <button class="btn" id="next" aria-label="الحقبة التالية">&#8592;</button>
+  <div class="zoom"><button class="btn" id="zout" aria-label="تصغير">−</button><button class="btn" id="zin" aria-label="تكبير">+</button></div>
+</div>
+<script>
+{
+const E=[{a:2005,b:2007,s:'img/era1.jpg'},{a:2008,b:2010,s:'img/era2.jpg'},{a:2011,b:2014,s:'img/era3.jpg'},{a:2015,b:2018,s:'img/era4.jpg'},{a:2019,b:2021,s:'img/era5.jpg'},{a:2022,b:2025,s:'img/era6.jpg'}];
+const pano=document.getElementById('pano'),strip=document.getElementById('strip'),mini=document.getElementById('mini'),win=document.getElementById('win'),yr=document.getElementById('yr'),hint=document.getElementById('hint');
+strip.innerHTML=E.map(e=>`<img src="${e.s}" alt="الخط الزمني ${e.a} إلى ${e.b}" draggable="false">`).join('');
+mini.insertAdjacentHTML('afterbegin',E.map(e=>`<img src="${e.s}" alt="" draggable="false">`).join(''));
+const imgs=[...strip.querySelectorAll('img')],minis=[...mini.querySelectorAll('img')];
+const Z=[1,1.6,2.4];let zi=0;
+const smooth=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+// RTL scroll: distance from the right edge, positive
+const getR=()=>Math.abs(pano.scrollLeft);
+const setR=(r,b)=>{r=Math.max(0,Math.min(r,pano.scrollWidth-pano.clientWidth));pano.scrollTo({left:-r,behavior:b&&smooth?'smooth':'auto'})};
+function starts(){let acc=0;return imgs.map(i=>{const s=acc;acc+=i.offsetWidth;return s})}
+function update(){
+  const W=strip.scrollWidth||1,mw=mini.clientWidth,k=mw/W,R=getR(),cw=pano.clientWidth;
+  win.style.right=(R*k)+'px';win.style.width=Math.max(10,cw*k)+'px';
+  // scale minimap images to fill its width
+  const mh=mini.clientHeight,tot=imgs.reduce((t,i)=>t+(i.naturalWidth/i.naturalHeight||1.8),0);
+  minis.forEach((m,j)=>{m.style.width=(mw*((imgs[j].naturalWidth/imgs[j].naturalHeight||1.8)/tot))+'px';m.style.height=mh+'px';m.style.objectFit='cover'});
+  const st=starts(),c=R+cw/2;let j=st.findLastIndex(s=>s<=c);if(j<0)j=0;
+  const e=E[j],w=imgs[j].offsetWidth||1,n=e.b-e.a+1,f=Math.min(.999,Math.max(0,(c-st[j]-w*.06)/(w*.86)));
+  yr.textContent=e.a+Math.floor(f*n);
+  document.getElementById('prev').disabled=R<4;
+  document.getElementById('next').disabled=R>W-cw-4;
+}
+let ticking=false;
+pano.addEventListener('scroll',()=>{if(!ticking){ticking=true;requestAnimationFrame(()=>{update();ticking=false})}if(getR()>40)hint.classList.add('gone')},{passive:true});
+// mouse drag to pan (touch uses native scrolling)
+let d=null;
+pano.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')return;d={x:e.clientX,y:e.clientY,l:pano.scrollLeft,t:pano.scrollTop};pano.classList.add('drag');pano.setPointerCapture(e.pointerId)});
+pano.addEventListener('pointermove',e=>{if(!d)return;pano.scrollLeft=d.l-(e.clientX-d.x);pano.scrollTop=d.t-(e.clientY-d.y)});
+const up=()=>{d=null;pano.classList.remove('drag')};pano.addEventListener('pointerup',up);pano.addEventListener('pointercancel',up);
+// vertical wheel → horizontal travel (unless zoomed and there is room to go vertically with shift)
+pano.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&!e.shiftKey&&zi===0){e.preventDefault();pano.scrollLeft-=e.deltaY}},{passive:false});
+// minimap navigation
+let md=false;
+const toMini=e=>{const r=mini.getBoundingClientRect(),k=mini.clientWidth/strip.scrollWidth;setR((r.right-e.clientX)/k-pano.clientWidth/2,false)};
+mini.addEventListener('pointerdown',e=>{md=true;mini.setPointerCapture(e.pointerId);toMini(e)});
+mini.addEventListener('pointermove',e=>{if(md)toMini(e)});
+mini.addEventListener('pointerup',()=>md=false);mini.addEventListener('pointercancel',()=>md=false);
+// era buttons
+function era(dir){const st=starts(),R=getR()+2;let j;
+  if(dir>0){j=st.findIndex(s=>s>R);if(j<0){setR(1e9,true);return}}
+  else{const k=st.findLastIndex(s=>s<R-4);j=Math.max(0,k)}
+  setR(st[j],true)}
+document.getElementById('next').onclick=()=>era(1);
+document.getElementById('prev').onclick=()=>era(-1);
+// zoom keeps the current centre in view
+function zoom(dz){const nz=Math.max(0,Math.min(Z.length-1,zi+dz));if(nz===zi)return;
+  const c=(getR()+pano.clientWidth/2)/strip.scrollWidth,cy=(pano.scrollTop+pano.clientHeight/2)/strip.scrollHeight;
+  zi=nz;document.documentElement.style.setProperty('--z',Z[zi]);
+  requestAnimationFrame(()=>{setR(c*strip.scrollWidth-pano.clientWidth/2,false);pano.scrollTop=cy*strip.scrollHeight-pano.clientHeight/2;update()});
+  document.getElementById('zout').disabled=zi===0;document.getElementById('zin').disabled=zi===Z.length-1}
+document.getElementById('zin').onclick=()=>zoom(1);
+document.getElementById('zout').onclick=()=>zoom(-1);
+document.getElementById('zout').disabled=true;
+addEventListener('keydown',e=>{
+  if(e.key==='ArrowLeft'){e.preventDefault();setR(getR()+pano.clientWidth*.6,true)}
+  else if(e.key==='ArrowRight'){e.preventDefault();setR(getR()-pano.clientWidth*.6,true)}
+  else if(e.key==='PageDown')era(1);else if(e.key==='PageUp')era(-1);
+  else if(e.key==='Home')setR(0,true);else if(e.key==='End')setR(1e9,true);
+  else if(e.key==='+'||e.key==='=')zoom(1);else if(e.key==='-')zoom(-1)});
+imgs.forEach(i=>i.complete?0:i.addEventListener('load',update));
+const ro=new ResizeObserver(update);ro.observe(pano);ro.observe(mini);
+setTimeout(()=>hint.classList.add('gone'),6000);
+update();
+}
+</script>
+</body>
+</html>
